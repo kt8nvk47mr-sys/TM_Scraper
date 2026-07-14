@@ -1,0 +1,15 @@
+# Python 3.11+ (рекомендуется 3.11–3.13; для 3.14 нужны готовые колёса pandas/pyarrow на PyPI).
+# При ошибке сборки pandas из исходников установите официальный Python 3.11 x64 и повторите pip install.
+
+pandas>=2.2.0,<3
+numpy>=1.26.0,<3
+openpyxl>=3.1.0
+playwright>=1.49.0
+python-dotenv>=1.0.0
+plotly>=5.24.0
+kaleido>=0.2.1
+pycountry>=24.6.0
+tqdm>=4.67.0
+nbformat>=5.10.0
+jupyter>=1.0.0
+pyarrow>=14.0.0
