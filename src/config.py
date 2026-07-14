@@ -1,4 +1,4 @@
-"""Пути, HS-код, годы и параметры сети."""
+"""Пути, HS-коды, годы и параметры сети."""
 
 from __future__ import annotations
 
@@ -7,11 +7,16 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# ── HS-коды ───────────────────────────────────────────────────────
+# Для обратной совместимости: одиночный код по умолчанию.
 HS_CODE = "282612"
 PRODUCT_LABEL_RU = "фтористый алюминий (HS 282612)"
+
+# Диапазон лет
 YEAR_START = 2018
 YEAR_END = 2025
 
+# ── Директории ────────────────────────────────────────────────────
 DATA_RAW = PROJECT_ROOT / "data" / "raw"
 DATA_PROCESSED = PROJECT_ROOT / "data" / "processed"
 OUTPUT_TABLES = PROJECT_ROOT / "output" / "tables"
@@ -23,16 +28,14 @@ LOG_FILE = LOG_DIR / "run.log"
 
 TRADEMAP_BASE_URL = "https://www.trademap.org"
 
-# Интервал между действиями автоматизации (сек), с джиттером по умолчанию.
+# ── Сетевые параметры ─────────────────────────────────────────────
 REQUEST_DELAY_SEC_MIN = 1.2
 REQUEST_DELAY_SEC_MAX = 3.5
 
-# Повтор при временных сбоях сети
 NETWORK_RETRY_MAX = 5
 NETWORK_RETRY_BASE_SEC = 2.0
 
-# Селекторы меняются при обновлении сайта — при необходимости скорректируйте вручную.
-# Подсказки см. в README и docs/methodology.md.
+# Селекторы меняются при обновлении сайта — при необходимости скорректируйте.
 SELECTORS: dict[str, str] = {
     "login_link": "text=Sign In",
     "email_input": 'input[type="email"], input[name*="email" i], input[id*="email" i]',
@@ -58,3 +61,17 @@ def ensure_directories() -> None:
         LOG_DIR,
     ):
         p.mkdir(parents=True, exist_ok=True)
+
+
+def raw_dir_for_hs(hs_code: str) -> Path:
+    """Директория raw-файлов для конкретного HS-кода."""
+    d = DATA_RAW / hs_code
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def processed_dir_for_hs(hs_code: str) -> Path:
+    """Директория обработанных данных для конкретного HS-кода."""
+    d = DATA_PROCESSED / hs_code
+    d.mkdir(parents=True, exist_ok=True)
+    return d
