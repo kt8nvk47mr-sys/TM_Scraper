@@ -320,6 +320,194 @@ def plot_code_comparison_quantity(
     logger.info("Сравнительный график объёмов: %s", path)
 
 
+# ── Расширенная аналитика ─────────────────────────────────────────
+
+
+def plot_trade_balance(df: pd.DataFrame, logger: logging.Logger, hs_code: str = "282612") -> None:
+    """Торговый баланс: экспорт vs импорт по годам."""
+    _ensure_dirs()
+    label = _product_label(hs_code)
+    prefix = f"hs{hs_code}_" if hs_code != "282612" else ""
+
+    agg = df.groupby(["year", "flow"], as_index=False).agg(
+        quantity=("quantity", "sum"),
+        trade_value=("trade_value_usd", "sum"),
+    )
+    if agg.empty:
+        return
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.12,
+                        subplot_titles=("Объём (кг)", "Стоимость (US$)"))
+
+    for flow, color in [("Export", "#2196F3"), ("Import", "#FF5722")]:
+        sub = agg[agg["flow"].str.lower() == flow.lower()]
+        fig.add_trace(go.Scatter(
+            x=sub["year"], y=sub["quantity"], name=f"{flow} (кг)",
+            line=dict(color=color), mode="lines+markers",
+        ), row=1, col=1)
+        fig.add_trace(go.Scatter(
+            x=sub["year"], y=sub["trade_value"], name=f"{flow} (US$)",
+            line=dict(color=color, dash="dash"), mode="lines+markers",
+        ), row=2, col=1)
+
+    fig.update_layout(
+        title_text=f"{label}: торговый баланс (экспорт vs импорт)",
+        height=700, template="plotly_white",
+    )
+    path = OUTPUT_REPORT / f"{prefix}trade_balance.html"
+    fig.write_html(path)
+    logger.info("Торговый баланс HS %s: %s", hs_code, path)
+
+
+def plot_market_concentration(df: pd.DataFrame, logger: logging.Logger, hs_code: str = "282612") -> None:
+    """Концентрация рынка: доля топ-5 стран-экспортёров по годам."""
+    _ensure_dirs()
+    label = _product_label(hs_code)
+    prefix = f"hs{hs_code}_" if hs_code != "282612" else ""
+
+    exp = df[df["flow"].str.lower().eq("export")].copy()
+    if exp.empty:
+        return
+
+    yearly_shares: list[dict] = []
+    for year, grp in exp.groupby("year"):
+        total = grp["quantity"].sum()
+        if total <= 0:
+            continue
+        top5 = (
+            grp.groupby("reporter", as_index=False)["quantity"].sum()
+            .nlargest(5, "quantity")
+        )
+        top5["share"] = top5["quantity"] / total * 100
+        top5["year"] = year
+        top5["cumulative"] = top5["share"].cumsum()
+        yearly_shares.append(top5)
+
+    if not yearly_shares:
+        return
+
+    all_shares = pd.concat(yearly_shares, ignore_index=True)
+
+    fig = px.area(
+        all_shares, x="year", y="share", color="reporter",
+        title=f"{label}: доля топ-5 стран-экспортёров (%)",
+    )
+    fig.update_layout(template="plotly_white", height=500, yaxis_title="Доля, %")
+    path = OUTPUT_REPORT / f"{prefix}market_concentration.html"
+    fig.write_html(path)
+    logger.info("Концентрация рынка HS %s: %s", hs_code, path)
+
+
+def plot_top_partners_heatmap(df: pd.DataFrame, logger: logging.Logger, hs_code: str = "282612") -> None:
+    """Тепловая карта: топ-партнёры по странам-экспортёрам (последний год)."""
+    _ensure_dirs()
+    label = _product_label(hs_code)
+    prefix = f"hs{hs_code}_" if hs_code != "282612" else ""
+
+    exp = df[df["flow"].str.lower().eq("export")].copy()
+    if exp.empty:
+        return
+
+    latest_year = exp["year"].max()
+    snap = exp[exp["year"] == latest_year].copy()
+
+    pivot = snap.pivot_table(
+        index="reporter", columns="partner", values="quantity",
+        aggfunc="sum", fill_value=0,
+    )
+    if pivot.shape[0] < 2 or pivot.shape[1] < 2:
+        return
+
+    # Берём топ-10 по каждому измерению
+    top_rows = pivot.sum(axis=1).nlargest(10).index
+    top_cols = pivot.sum(axis=0).nlargest(10).index
+    pivot = pivot.loc[top_rows, top_cols]
+
+    fig = px.imshow(
+        pivot, labels=dict(x="Партнёры (импортёры)", y="Экспортёры", color="Количество (кг)"),
+        title=f"{label}: тепловая карта экспортёров × партнёры ({latest_year})",
+        aspect="auto",
+    )
+    fig.update_layout(template="plotly_white", height=600)
+    path = OUTPUT_REPORT / f"{prefix}partners_heatmap.html"
+    fig.write_html(path)
+    logger.info("Тепловая карта HS %s: %s", hs_code, path)
+
+
+def plot_price_trend_by_top_countries(df: pd.DataFrame, logger: logging.Logger, hs_code: str = "282612") -> None:
+    """Динамика цен по топ-5 странам-экспортёрам (взвешенная по объёму)."""
+    _ensure_dirs()
+    label = _product_label(hs_code)
+    prefix = f"hs{hs_code}_" if hs_code != "282612" else ""
+
+    exp = df[df["flow"].str.lower().eq("export")].copy()
+    if exp.empty:
+        return
+
+    latest_year = exp["year"].max()
+    top5 = (
+        exp[exp["year"] == latest_year]
+        .groupby("reporter")["quantity"].sum()
+        .nlargest(5).index.tolist()
+    )
+    sub = exp[exp["reporter"].isin(top5)].copy()
+
+    # Взвешенная unit value
+    weighted = sub.groupby(["reporter", "year"]).apply(
+        lambda g: pd.Series({
+            "weighted_uv": (g["unit_value_usd"].fillna(0) * g["quantity"].fillna(0)).sum()
+                           / max(g["quantity"].fillna(0).sum(), 1),
+            "quantity": g["quantity"].sum(),
+        }),
+        include_groups=False,
+    ).reset_index()
+
+    fig = px.line(
+        weighted, x="year", y="weighted_uv", color="reporter",
+        markers=True, title=f"{label}: взвешенная unit value по топ-5 экспортёрам",
+    )
+    fig.update_layout(template="plotly_white", yaxis_title="Unit value (US$/кг)")
+    path = OUTPUT_REPORT / f"{prefix}price_trend_top_countries.html"
+    fig.write_html(path)
+    logger.info("Ценовой тренд HS %s: %s", hs_code, path)
+
+
+def export_summary_table(df: pd.DataFrame, logger: logging.Logger, hs_code: str = "282612") -> None:
+    """Сводная таблица: ключевые метрики по коду."""
+    _ensure_dirs()
+    prefix = f"hs{hs_code}_" if hs_code != "282612" else ""
+
+    latest_year = df["year"].max()
+
+    summary_rows: list[dict] = []
+    for flow in ["Export", "Import"]:
+        sub = df[df["flow"].str.lower() == flow.lower()]
+        if sub.empty:
+            continue
+        total_qty = sub["quantity"].sum()
+        total_val = sub["trade_value_usd"].sum()
+        avg_uv = (sub["unit_value_usd"].fillna(0) * sub["quantity"].fillna(0)).sum() / max(total_qty, 1)
+        top_country = sub.groupby("reporter")["quantity"].sum().idxmax() if not sub.empty else "N/A"
+        n_countries = sub["reporter"].nunique()
+
+        summary_rows.append({
+            "HS code": hs_code,
+            "Flow": flow,
+            "Year": latest_year,
+            "Total quantity (kg)": f"{total_qty:,.0f}",
+            "Total value (US$)": f"{total_val:,.0f}",
+            "Avg unit value (US$/kg)": f"{avg_uv:.4f}",
+            "Top country": top_country,
+            "Number of countries": n_countries,
+        })
+
+    if summary_rows:
+        summary = pd.DataFrame(summary_rows)
+        path = OUTPUT_TABLES / f"{prefix}summary.csv"
+        summary.to_csv(path, index=False)
+        logger.info("Сводная таблица HS %s: %s", hs_code, path)
+
+
 def write_index_html(logger: logging.Logger, codes: list[str] | None = None) -> None:
     """HTML-оглавление для непрограммиста."""
     _ensure_dirs()
@@ -327,30 +515,49 @@ def write_index_html(logger: logging.Logger, codes: list[str] | None = None) -> 
     maps = []
 
     target_codes = codes or ["282612"]
+
+    # Сравнительные графики (если несколько кодов)
+    comparison = []
+    if len(target_codes) > 1:
+        comparison = [
+            ("code_comparison_unit_value.html", "Сравнение: unit value по кодам"),
+            ("code_comparison_quantity.html", "Сравнение: объёмы по кодам"),
+        ]
+
+    body = "<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'>"
+    body += "<style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:20px}"
+    body += "h1{color:#1565c0}h2{color:#333;border-bottom:1px solid #ddd;padding-bottom:6px}"
+    body += "a{color:#1976d2;text-decoration:none}a:hover{text-decoration:underline}"
+    body += ".section{margin-bottom:24px}.code-group{background:#f5f5f5;padding:12px;border-radius:6px;margin:8px 0}"
+    body += ".badge{display:inline-block;background:#1976d2;color:#fff;padding:2px 8px;border-radius:3px;font-size:0.8em;margin-left:6px}"
+    body += "</style></head><body>"
+    body += "<h1>Отчёт Trade Map — Алюминиевое производство</h1>"
+    body += "<p>Аналитика снабжения сырьем для производства алюминия. Откройте нужный файл в браузере.</p>"
+
+    if comparison:
+        body += '<div class="section"><h2>Сравнение по кодам</h2><ul>'
+        for href, title in comparison:
+            body += f'<li><a href="{href}">{title}</a></li>'
+        body += "</ul></div>"
+
     for code in target_codes:
         prefix = f"hs{code}_" if code != "282612" else ""
         label = _product_label(code)
-        items.append((f"{prefix}world_dynamics.html", f"{label} — мировая динамика"))
-        items.append((f"{prefix}top_exporters_quantity_lines.html", f"{label} — топ экспортёры"))
-        items.append((f"{prefix}exporter_partner_unit_values.html", f"{label} — цены по партнёрам"))
-        maps.append((f"{prefix}choropleth_export_quantity_{YEAR_END}.html", f"{label} — карта экспорта"))
+        body += f'<div class="section"><h2>{label} <span class="badge">HS {code}</span></h2><ul>'
+        body += f'<li><a href="{prefix}world_dynamics.html">Мировая динамика</a></li>'
+        body += f'<li><a href="{prefix}top_exporters_quantity_lines.html">Топ экспортёры по объёму</a></li>'
+        body += f'<li><a href="{prefix}exporter_partner_unit_values.html">Цены по партнёрам</a></li>'
+        body += f'<li><a href="{prefix}trade_balance.html">Торговый баланс</a></li>'
+        body += f'<li><a href="{prefix}market_concentration.html">Концентрация рынка</a></li>'
+        body += f'<li><a href="{prefix}partners_heatmap.html">Тепловая карта экспортёров</a></li>'
+        body += f'<li><a href="{prefix}price_trend_top_countries.html">Ценовой тренд по странам</a></li>'
+        body += f'</ul><p>Карты: '
+        body += f'<a href="../maps/{prefix}choropleth_export_quantity_{YEAR_END}.html">Карта экспорта</a>'
         if code == "282612":
-            maps.append(("mirror_unit_values.html", f"{label} — mirror"))
+            body += f' | <a href="../maps/{prefix}mirror_unit_values.html">Mirror (Италия)</a>'
+        body += "</p></div>"
 
-    # Сравнительные графики (если несколько кодов)
-    if len(target_codes) > 1:
-        items.insert(0, ("code_comparison_unit_value.html", "Сравнение: unit value по кодам"))
-        items.insert(1, ("code_comparison_quantity.html", "Сравнение: объёмы по кодам"))
-
-    body = "<h1>Отчёт Trade Map — Алюминиевое производство</h1>"
-    body += "<p>Откройте нужный файл в браузере.</p>"
-    body += "<h2>Графики</h2><ul>"
-    for href, title in items:
-        body += f'<li><a href="{href}">{title}</a></li>'
-    body += "</ul><h2>Карты</h2><ul>"
-    for href, title in maps:
-        body += f'<li><a href="../maps/{href}">{title}</a></li>'
-    body += "</ul>"
+    body += "</body></html>"
 
     idx = OUTPUT_REPORT / "index.html"
     idx.write_text(
@@ -372,6 +579,11 @@ def build_all(logger: logging.Logger) -> None:
     plot_top_exporters_lines(df, logger)
     plot_partner_prices_for_exporters(df, logger)
     plot_italy_mirror(df, logger)
+    plot_trade_balance(df, logger)
+    plot_market_concentration(df, logger)
+    plot_top_partners_heatmap(df, logger)
+    plot_price_trend_by_top_countries(df, logger)
+    export_summary_table(df, logger)
     write_index_html(logger)
 
 
@@ -405,6 +617,11 @@ def build_all_multi(
         plot_top_exporters_lines(df, logger, hs_code=code)
         plot_partner_prices_for_exporters(df, logger, hs_code=code)
         plot_italy_mirror(df, logger, hs_code=code)
+        plot_trade_balance(df, logger, hs_code=code)
+        plot_market_concentration(df, logger, hs_code=code)
+        plot_top_partners_heatmap(df, logger, hs_code=code)
+        plot_price_trend_by_top_countries(df, logger, hs_code=code)
+        export_summary_table(df, logger, hs_code=code)
 
     # Сравнительные графики
     if len(frames) > 1:
