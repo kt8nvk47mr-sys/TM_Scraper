@@ -5,6 +5,7 @@
 Команды:
   demo     — сгенерировать демо-данные, обработать и построить отчёт (без Trade Map).
   scrape   — Playwright: вход в Trade Map и сессия для выгрузок (нужен `.env`).
+  batch    — автонавигация по списку HS-кодов с выгрузкой (нужен `.env`).
   process  — склеить файлы из `data/raw/` в `data/processed/`.
   viz      — таблицы и графики в `output/` из обработанных данных.
   all      — process + viz (ожидаются файлы в `data/raw/`).
@@ -34,7 +35,7 @@ from src.config import LOG_FILE, PROJECT_ROOT, ensure_directories
 from src.demo_data import write_demo_raw
 from src.hs_codes import ALL_CODES, PRESETS, resolve_codes
 from src.logging_setup import setup_logging
-from src.scrape_trademap import run_scrape_session
+from src.scrape_trademap import run_batch_scrape, run_scrape_session
 from src.viz import build_all, build_all_multi
 
 
@@ -63,7 +64,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Trade Map Scraper — multi HS-code pipeline")
     parser.add_argument(
         "command",
-        choices=["demo", "scrape", "process", "viz", "all", "full", "codes"],
+        choices=["demo", "scrape", "batch", "process", "viz", "all", "full", "codes"],
         help="Сценарий выполнения",
     )
     parser.add_argument(
@@ -94,6 +95,17 @@ def main() -> int:
     try:
         if args.command == "codes":
             _print_codes()
+            return 0
+
+        if args.command == "batch":
+            from src.auth import load_credentials
+
+            env_path = PROJECT_ROOT / ".env"
+            creds = load_credentials(str(env_path) if env_path.exists() else None)
+            hs_list = resolve_codes(codes_arg) if codes_arg else None
+            code_strings = [c.code for c in hs_list] if hs_list else None
+            run_batch_scrape(creds, logger, codes=code_strings)
+            print("Batch-режим завершён. Выполните: python run.py all")
             return 0
 
         if args.command == "demo":

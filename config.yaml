@@ -1,0 +1,96 @@
+# Конфигурация скрапера Trade Map для алюминиевого производства
+# ────────────────────────────────────────────────────────────────
+
+# HS-коды для выгрузки (список или пресет)
+# Доступные пресеты: smelter_full, smelter_chemicals, anode_materials,
+#   upstream, secondary, all
+# Или укажите конкретные коды:
+active_codes:
+  - "260600"   # Бокситы
+  - "281810"   # Глинозем
+  - "282612"   # Фторид алюминия
+  - "282630"   # Криолит
+  - "271312"   # Нефтяной кокс кальцинированный
+  - "270810"   # Каменноугольный пек
+  - "281511"   # Каустическая сода
+  - "760200"   # Алюминиевый лом
+  - "760110"   # Первичный алюминий
+  - "380110"   # Искусственный графит
+
+# Диапазон лет
+year_start: 2018
+year_end: 2025
+
+# Trade Map
+trademap_base_url: "https://www.trademap.org"
+
+# Задержки между запросами (секунды)
+request_delay_min: 1.2
+request_delay_max: 3.5
+
+# Retry при сетевых ошибках
+network_retry_max: 5
+network_retry_base_sec: 2.0
+
+# Режим браузера (true = headless, false = окно)
+headless: false
+
+# Селекторы (обновляйте при изменении сайта)
+selectors:
+  login_link: "text=Sign In"
+  email_input: 'input[type="email"], input[name*="email" i], input[id*="email" i]'
+  password_input: 'input[type="password"]'
+  submit_login: 'button[type="submit"], input[type="submit"]'
+
+# Метаданные HS-кодов (для справки, основной реестр в src/hs_codes.py)
+hs_metadata:
+  "260600":
+    name_en: "Aluminium ores and concentrates"
+    name_ru: "Бокситы и алюминиевые руды"
+    category: "raw_material"
+    priority: 1
+  "281810":
+    name_en: "Artificial corundum (calcined alumina)"
+    name_ru: "Кальцинированный глинозем"
+    category: "raw_material"
+    priority: 1
+  "282612":
+    name_en: "Aluminium fluorides"
+    name_ru: "Фториды алюминия"
+    category: "smelter_chemical"
+    priority: 1
+  "282630":
+    name_en: "Sodium hexafluoroaluminate (cryolite)"
+    name_ru: "Синтетический криолит"
+    category: "smelter_chemical"
+    priority: 1
+  "271312":
+    name_en: "Petroleum coke, calcined"
+    name_ru: "Нефтяной кокс кальцинированный"
+    category: "anode_material"
+    priority: 2
+  "270810":
+    name_en: "Pitch (coal tar pitch)"
+    name_ru: "Каменноугольный пек"
+    category: "anode_material"
+    priority: 2
+  "281511":
+    name_en: "Sodium hydroxide, solid"
+    name_ru: "Каустическая сода твёрдая"
+    category: "refinery_chemical"
+    priority: 2
+  "760200":
+    name_en: "Aluminium waste and scrap"
+    name_ru: "Алюминиевые отходы и лом"
+    category: "secondary"
+    priority: 2
+  "760110":
+    name_en: "Unwrought aluminium, non-alloyed"
+    name_ru: "Первичный алюминий"
+    category: "secondary"
+    priority: 1
+  "380110":
+    name_en: "Artificial graphite"
+    name_ru: "Искусственный графит"
+    category: "anode_material"
+    priority: 3
