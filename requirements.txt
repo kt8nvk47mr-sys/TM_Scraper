@@ -13,3 +13,4 @@ tqdm>=4.67.0
 nbformat>=5.10.0
 jupyter>=1.0.0
 pyarrow>=14.0.0
+pyyaml>=6.0.0
